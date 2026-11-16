@@ -138,11 +138,14 @@ main{padding-block:12px calc(76px + env(safe-area-inset-bottom,0px));padding-lef
 'use strict';
 // ---------- spots ----------
 const SPOTS={
+ shelter:{name:'Shelter Cove',short:'Shelter Cove',tide:'9418024',lat:40.00,lon:-124.10,cur:null,buoy:'46014',zone:'PZZ455',office:'eka',shadow:['NW','NNW','WNW'],open:['S','SSW','SW','SSE']},
  fortross:{name:'Fort Ross',short:'Fort Ross',tide:'9416024',lat:38.49,lon:-123.31,cur:null,buoy:'46013',zone:'PZZ540',shadow:[],open:['NW','WNW','W','SW']},
+ tomales:{name:'Tomales Bay entrance',short:'Tomales',tide:'9415469',lat:38.24,lon:-123.02,cur:null,buoy:'46013',zone:'PZZ540',shadow:[],open:['NW','WNW','W','SW']},
  duxbury:{name:'Duxbury Reef',short:'Duxbury',tide:'9415020',lat:37.86,lon:-122.76,cur:null,buoy:'46214',zone:'PZZ545',shadow:[],open:['W','WNW','NW','SW']},
  gate:{name:'Golden Gate ship channel',short:'Golden Gate',tide:'9414290',lat:37.77,lon:-122.62,cur:'PCT0201',buoy:'46026',zone:'PZZ545',shadow:[],open:['W','WNW','NW','SW']},
  pacifica:{name:'Pacifica · Pedro Point',short:'Pedro Point',tide:'9414131',lat:37.59,lon:-122.57,cur:null,buoy:'46012',zone:'PZZ545',shadow:[],open:['W','WNW','NW','SW','WSW']},
  pillar:{name:'Pillar Point Harbor',short:'Pillar Point',tide:'9414131',lat:37.47,lon:-122.55,cur:null,buoy:'46012',zone:'PZZ545',shadow:['NW','WNW','NNW'],open:['S','SSW','SW','SSE']},
+ santacruz:{name:'Santa Cruz',short:'Santa Cruz',tide:'9413745',lat:36.93,lon:-122.02,cur:null,buoy:'46042',zone:'PZZ535',shadow:['NW','NNW','WNW'],open:['S','SSW','SW']},
  monterey:{name:'Monterey',short:'Monterey',tide:'9413450',lat:36.65,lon:-121.95,cur:null,buoy:'46240',zone:'PZZ535',shadow:['NW','WNW','W'],open:['N','NNW']}
 };
 const DEFAULTS={relay:'',fishStart:6,fishEnd:16,dayStart:6,dayEnd:18,gustGood:17,gustMarg:28,windMax:0,openPenalty:0,swellFloor:4.5,curMax:0.7,swellGood:5,swellMax:7,periodRatio:2,windGood:9,windMarg:17,lagH0:27.6,lagH1:13.7,lagL0:72.3,lagL1:8.5,lagL2:12.9,ktPerFt:0.27};
@@ -150,7 +153,7 @@ let S={...DEFAULTS};
 const store={get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const saved=store.get('sf.settings');if(saved)S={...DEFAULTS,...saved};
 let spotKey=store.get('sf.spot')||'pillar';if(!SPOTS[spotKey])spotKey='pillar';
-const TZ='America/Los_Angeles';const BUILD='2026-11-15.3';
+const TZ='America/Los_Angeles';const BUILD='2026-11-15.4';
 
 // ---------- dates (all local to the Pacific coast) ----------
 function todayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
@@ -190,7 +193,7 @@ async function load(spot,force){
       const num=v=>v==='MM'?null:+v;
       d.buoy=rows.map(a=>({t:Date.UTC(+a[0],+a[1]-1,+a[2],+a[3],+a[4]),wdir:num(a[5]),wind:num(a[6])==null?null:num(a[6])*2.237,gust:num(a[7])==null?null:num(a[7])*2.237,wvht:num(a[8])==null?null:num(a[8])*3.281,dpd:num(a[9])})).reverse();})().catch(e=>{d.buoyErr='Buoy '+sp.buoy+': '+e.message;}),
     // NWS coastal waters forecast text for this spot's zone
-    (async()=>{const rel=(S.relay||'').replace(/\/$/,'');const url=rel?`${rel}/nws/mtr`:'https://tgftp.nws.noaa.gov/data/raw/fz/fzus56.kmtr.cwf.mtr.txt';const r=await fetch(url);if(!r.ok)throw new Error(r.status);const txt=await r.text();
+    (async()=>{const rel=(S.relay||'').replace(/\/$/,'');const ofc=sp.office||'mtr';const url=rel?`${rel}/nws/${ofc}`:`https://tgftp.nws.noaa.gov/data/raw/fz/fzus56.k${ofc}.cwf.${ofc}.txt`;const r=await fetch(url);if(!r.ok)throw new Error(r.status);const txt=await r.text();
       const m=txt.match(new RegExp(sp.zone+'[\\s\\S]*?\\n\\$\\$','m'))||txt.match(new RegExp(sp.zone+'[\\s\\S]*?(?=\\nPZZ\\d{3})'));
       if(!m)throw new Error('zone not found');const block=m[0];
       const issued=(txt.match(/\d{3,4} [AP]M [A-Z]{3} \w{3} \w{3} \d+ \d{4}/)||[''])[0];
