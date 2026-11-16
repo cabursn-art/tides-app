@@ -149,7 +149,7 @@ let S={...DEFAULTS};
 const store={get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const saved=store.get('sf.settings');if(saved)S={...DEFAULTS,...saved};
 let spotKey=store.get('sf.spot')||'pillar';if(!SPOTS[spotKey])spotKey='pillar';
-const TZ='America/Los_Angeles';const BUILD='2026-11-05.2';
+const TZ='America/Los_Angeles';const BUILD='2026-11-15.1';
 
 // ---------- dates (all local to the Pacific coast) ----------
 function todayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
@@ -167,15 +167,15 @@ const compass=d=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW'
 
 // ---------- data ----------
 const data={};// per spot: {tides:[{t,v,type}], cur:[...], om:{time[],sw[],per[],dir[],wind[],wdir[],gust[]}, fetched, errors[]}
-async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(r.status);return r.json();}
+async function getJSON(url,retry){const r=await fetch(url);if(r.status===429&&!retry){await new Promise(z=>setTimeout(z,2500));return getJSON(url,true);}if(!r.ok)throw new Error(r.status===429?'rate limited (429) — try again in a minute':String(r.status));return r.json();}
 async function load(spot,force){
   const key='sf.data.'+spot;const now=Date.now();
   let d=data[spot]||store.get(key);
   if(d&&d.build!==BUILD){d=null;data[spot]=null;}
   if(d&&!force&&now-d.fetched<60*60e3){data[spot]=d;return d;}
   const sp=SPOTS[spot];const t0=addDays(todayStr(),-62),t1=addDays(todayStr(),30);
-  d={tides:null,cur:null,om:null,hind:null,buoy:null,nws:null,fetched:now,errors:[],build:BUILD};
-  const soft0=async u=>{try{const j=await getJSON(u);return j&&j.hourly?j:null;}catch(e){return null;}};
+  d={tides:null,cur:null,om:null,hind:null,hist:null,buoy:null,nws:null,fetched:now,errors:[],build:BUILD};
+  const soft0=async u=>{try{const j=await getJSON(u);return j&&(j.hourly||j.daily)?j:null;}catch(e){return null;}};
   const jobs=[
     // day-before forecasts per model (what you would have seen the previous morning)
     (async()=>{const base=`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${sp.lat}&longitude=${sp.lon}&hourly=wind_speed_10m_previous_day1,wind_gusts_10m_previous_day1&wind_speed_unit=mph&timezone=${encodeURIComponent(TZ)}&past_days=7&forecast_days=1`;
@@ -200,11 +200,12 @@ async function load(spot,force){
       .then(j=>{if(!j.predictions)throw new Error(j.error?j.error.message:'no data');d.tides=j.predictions.map(p=>({t:p.t,v:+p.v,type:p.type}));})
       .catch(e=>d.errors.push('Tides (NOAA): '+e.message)),
     (async()=>{
-      const mUrl=mod=>`https://marine-api.open-meteo.com/v1/marine?latitude=${sp.lat}&longitude=${sp.lon}&hourly=swell_wave_height,swell_wave_period,swell_wave_direction,wave_height,wave_period,wave_direction&length_unit=imperial&timezone=${encodeURIComponent(TZ)}&past_days=62&forecast_days=10${mod?'&models='+mod:''}`;
-      const wUrl=mod=>`https://api.open-meteo.com/v1/forecast?latitude=${sp.lat}&longitude=${sp.lon}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=${encodeURIComponent(TZ)}&past_days=62&forecast_days=10${mod?'&models='+mod:''}`;
-      const tryBoth=async(a,b)=>{try{const j=await getJSON(a);if(j.hourly){j._m='ECMWF';return j;}}catch(e){}const j=await getJSON(b);j._m='blend';return j;};
+      const mUrl=mod=>`https://marine-api.open-meteo.com/v1/marine?latitude=${sp.lat}&longitude=${sp.lon}&hourly=swell_wave_height,swell_wave_period,swell_wave_direction,wave_height,wave_period,wave_direction&length_unit=imperial&timezone=${encodeURIComponent(TZ)}&past_days=7&forecast_days=10${mod?'&models='+mod:''}`;
+      const wUrl=mod=>`https://api.open-meteo.com/v1/forecast?latitude=${sp.lat}&longitude=${sp.lon}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=${encodeURIComponent(TZ)}&past_days=7&forecast_days=10${mod?'&models='+mod:''}`;
       const soft=async u=>{try{const j=await getJSON(u);return j.hourly?j:null;}catch(e){return null;}};
-      const [m,w,w2,m2]=await Promise.all([tryBoth(mUrl('ecmwf_wam025'),mUrl('')),tryBoth(wUrl('ecmwf_ifs025'),wUrl('')),soft(wUrl('')),soft(mUrl(''))]);
+      const [mE,wE,w2,m2]=await Promise.all([soft(mUrl('ecmwf_wam025')),soft(wUrl('ecmwf_ifs025')),soft(wUrl('')),soft(mUrl(''))]);
+      const m=mE?Object.assign(mE,{_m:'ECMWF'}):m2?Object.assign(m2,{_m:'blend'}):null;const w=wE?Object.assign(wE,{_m:'ECMWF'}):w2?Object.assign(w2,{_m:'blend'}):null;
+      if(!m||!w)throw new Error('no forecast returned'+(mE===null&&m2===null?' (rate limited?)':''));
       const live=a=>Array.isArray(a)&&a.some(v=>v!=null);
       const pick=(k)=>{const a=m.hourly[k];if(live(a))return a;if(m2&&m2.hourly&&live(m2.hourly[k])&&m2.hourly.time.length===m.hourly.time.length)return m2.hourly[k];return a;};
       let sw=pick('swell_wave_height'),per=pick('swell_wave_period'),dir=pick('swell_wave_direction'),wave=pick('wave_height'),wper=pick('wave_period'),wdirv=pick('wave_direction');
@@ -215,13 +216,17 @@ async function load(spot,force){
       d.om={time:m.hourly.time,sw,per,dir,wave,wper,wind,wdir:w.hourly.wind_direction_10m,gust,model:'waves '+m._m+' · wind '+wtag};
     })().catch(e=>d.errors.push('Wind/swell (Open-Meteo): '+e.message))
   ];
+  // daily history for calendar rows older than a week (cheap daily aggregates, cached 24h independent of build)
+  jobs.push((async()=>{const hk='sf.hist.'+spot;const hc=store.get(hk);if(hc&&now-hc.fetched<24*3600e3){d.hist=hc;return;}
+    const [mh,wh]=await Promise.all([soft0(`https://marine-api.open-meteo.com/v1/marine?latitude=${sp.lat}&longitude=${sp.lon}&daily=wave_height_max,wave_period_max,wave_direction_dominant&length_unit=imperial&timezone=${encodeURIComponent(TZ)}&past_days=62&forecast_days=1`),soft0(`https://api.open-meteo.com/v1/forecast?latitude=${sp.lat}&longitude=${sp.lon}&daily=wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&wind_speed_unit=mph&timezone=${encodeURIComponent(TZ)}&past_days=62&forecast_days=1`)]);
+    if(!mh||!wh)return;const hist={fetched:now,time:wh.daily.time,wmax:wh.daily.wind_speed_10m_max,gmax:wh.daily.wind_gusts_10m_max,wdir:wh.daily.wind_direction_10m_dominant,wv:mh.daily.wave_height_max,per:mh.daily.wave_period_max,dir:mh.daily.wave_direction_dominant};d.hist=hist;store.set(hk,hist);})().catch(()=>{}));
   if(sp.cur)jobs.push(getJSON(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=${sp.cur}&begin_date=${ymd(t0)}&end_date=${ymd(t1)}&time_zone=lst_ldt&units=english&interval=MAX_SLACK&format=json`)
       .then(j=>{const arr=j.current_predictions?j.current_predictions.cp:null;if(!arr)throw new Error(j.error?j.error.message:'no data');d.cur=arr.map(c=>({t:c.Time,type:c.Type,v:+c.Velocity_Major}));})
       .catch(e=>d.errors.push('Currents (NOAA): '+e.message)));
   await Promise.all(jobs);
   // keep the previous good copy for anything that failed
   const prev=data[spot]||store.get(key);
-  if(prev){if(!d.tides&&prev.tides)d.tides=prev.tides;if(!d.om&&prev.om)d.om=prev.om;if(!d.cur&&prev.cur)d.cur=prev.cur;if(!d.hind&&prev.hind)d.hind=prev.hind;if(!d.buoy&&prev.buoy)d.buoy=prev.buoy;if(!d.nws&&prev.nws)d.nws=prev.nws;}
+  if(prev){if(!d.tides&&prev.tides)d.tides=prev.tides;if(!d.om&&prev.om)d.om=prev.om;if(!d.cur&&prev.cur)d.cur=prev.cur;if(!d.hind&&prev.hind)d.hind=prev.hind;if(!d.hist&&prev.hist)d.hist=prev.hist;if(!d.buoy&&prev.buoy)d.buoy=prev.buoy;if(!d.nws&&prev.nws)d.nws=prev.nws;}
   data[spot]=d;if(d.tides)store.set(key,d);return d;
 }
 
@@ -397,7 +402,9 @@ function drawCal(spot,d){
   let h='';const days=[];for(let i=-62;i<=27;i++)days.push(addDays(today,i));
   for(const ds of days){
     let lo=null,hi=null;if(d.tides){const vs=d.tides.filter(p=>p.t.slice(0,10)===ds).map(p=>p.v);if(vs.length){lo=Math.min(...vs);hi=Math.max(...vs);}}
-    const om=omSeries(d.om,ds);const dt=dayTier(om,spot);let {wmax,swv,swp,swd,wlv,slv,exposed}=dt;
+    const om=omSeries(d.om,ds);let dt=dayTier(om,spot);
+    if(dt.wlv==null&&d.hist&&d.hist.time){const hi2=d.hist.time.indexOf(ds);if(hi2>=0){const wm=d.hist.wmax[hi2],gm=d.hist.gmax[hi2],wv=d.hist.wv[hi2],pe=d.hist.per[hi2],dr=d.hist.dir[hi2];if(wm!=null&&wv!=null){const inf=swellInfo(wv,pe,dr,spot);dt={wmax:wm,swv:wv,swp:pe,swd:dr,wlv:windLvlG(wm,gm),slv:inf.lvl,exposed:inf.exposed};}}}
+    let {wmax,swv,swp,swd,wlv,slv,exposed}=dt;
     const past=ds<today;const go=!past&&wlv===0&&slv!==null&&slv<2;
     const mp=moonPhase(ds);const range=(hi!=null&&lo!=null)?hi-lo:0;const pct=Math.round(clamp(range/8,0.3,1)*100);
     const wd=dow(ds),we=wd==='Sat'||wd==='Sun';const [,mm,dd]=ds.split('-');const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mm-1];
