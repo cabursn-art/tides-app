@@ -25,7 +25,7 @@ html{padding-bottom:env(safe-area-inset-bottom,0px)}
 [hidden]{display:none!important}
 html{min-height:100%;box-sizing:border-box}
 body{min-height:100%}
-/* Spots view: the page cannot be dragged, only the strips box pans, so its pinned day header cannot slide under the app header.
+/* Spots and Day views: the page cannot be dragged. On Spots only the strips box pans, so its pinned day header cannot slide under the app header.
    The document is kept taller than the screen on purpose: locking it with overflow:hidden made the iOS home-screen viewport shorter and lifted the bottom bar. */
 html.fit body{touch-action:none;min-height:calc(100vh + 80px)}
 html.fit .strips{touch-action:pan-x pan-y}
@@ -78,7 +78,7 @@ main{padding-block:12px calc(60px + env(safe-area-inset-bottom,0px));padding-lef
 .pill.n{background:var(--none);color:var(--muted);font-weight:400;border-color:transparent}
 .pc{display:flex;justify-content:center;flex:none}
 .sheet{position:fixed;inset:0;background:rgba(31,45,61,.38);z-index:20;display:flex;align-items:flex-end;justify-content:center}
-.sheet .box{background:var(--panel);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding-block:16px calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-height:85vh;overflow-y:auto}
+.sheet .box{background:var(--panel);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding-block:16px calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-height:85vh;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
 .sheet h2{font-size:16px;margin:0 0 10px;font-weight:600}
 .spot{display:block;width:100%;background:var(--panel2);border:0;color:var(--fg);font:inherit;text-align:left;padding:12px 14px;border-radius:10px;margin-bottom:8px}
 .spot.on{outline:2px solid var(--good)}
@@ -157,7 +157,7 @@ let S={...DEFAULTS};
 const store={get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const saved=store.get('sf.settings');if(saved)S={...DEFAULTS,...saved};
 let spotKey=store.get('sf.spot')||'pillar';if(!SPOTS[spotKey])spotKey='pillar';
-const TZ='America/Los_Angeles';const BUILD='2026-12-19.3';
+const TZ='America/Los_Angeles';const BUILD='2026-12-19.4';
 
 // ---------- dates (all local to the Pacific coast) ----------
 function todayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
@@ -505,14 +505,16 @@ async function render(force){
   document.getElementById('spotName').textContent=view==='spots'?'All spots':SPOTS[spotKey].name;
   for(const b of document.querySelectorAll('.bnav button'))b.setAttribute('aria-selected',b.dataset.v===view);
   document.getElementById('viewDay').hidden=view!=='day';document.getElementById('viewCal').hidden=view!=='cal';document.getElementById('viewSpots').hidden=view!=='spots';
-  document.documentElement.classList.toggle('fit',view==='spots');
-  if(view==='spots'){window.scrollTo(0,0);drawSpots();const keys=Object.keys(SPOTS);await Promise.all(keys.map(k=>load(k,force).then(()=>{if(view==='spots')drawSpots();})));return;}
+  const lock=view==='spots'||view==='day';document.documentElement.classList.toggle('fit',lock);if(lock&&window.scrollY)window.scrollTo(0,0);
+  // Day view is locked like Spots, unless the charts cannot fit above the bottom bar (very short screens): then it stays scrollable so nothing is cut off
+  const fitDay=()=>{if(view!=='day')return;const sv=document.getElementById('chart'),nv=document.querySelector('.bnav');if(!sv||!nv)return;document.documentElement.classList.toggle('fit',sv.getBoundingClientRect().bottom+window.scrollY<=nv.getBoundingClientRect().top+6);};
+  if(view==='spots'){drawSpots();const keys=Object.keys(SPOTS);await Promise.all(keys.map(k=>load(k,force).then(()=>{if(view==='spots')drawSpots();})));return;}
   document.getElementById('dayTitle').innerHTML=`${longDate(day).replace(/^(\w+), /,'')}<small>${dow(day)==='Sat'||dow(day)==='Sun'?'weekend':dow(day)}${day===todayStr()?' · today':''}</small>`;
   const cached=data[spotKey]||store.get('sf.data.'+spotKey);
-  if(cached){if(view==='day')drawDay(spotKey,day,cached);else drawCal(spotKey,cached);}
+  if(cached){if(view==='day'){drawDay(spotKey,day,cached);fitDay();}else drawCal(spotKey,cached);}
   else{document.getElementById(view==='day'?'statusDay':'statusCal').textContent='Loading tides, currents and forecast…';}
   const d=await load(spotKey,force);
-  if(view==='day')drawDay(spotKey,day,d);else if(view==='cal')drawCal(spotKey,d);
+  if(view==='day'){drawDay(spotKey,day,d);fitDay();}else if(view==='cal')drawCal(spotKey,d);
 }
 document.getElementById('tabDay').onclick=()=>{view='day';window.__calUserScrolled=false;setHash();render();};
 document.getElementById('tabCal').onclick=()=>{view='cal';window.__calUserScrolled=false;setHash();render();};
@@ -520,7 +522,7 @@ let __lastScroll=0;window.addEventListener('scroll',()=>{if(view!=='cal')return;
 document.getElementById('tabSpots').onclick=()=>{view='spots';window.__calUserScrolled=false;setHash();render();};
 document.getElementById('strips').addEventListener('click',e=>{const el=document.getElementById('strips');const spEl=e.target.closest('.sp');if(!spEl)return;const inner=el.firstElementChild;const x=e.clientX-inner.getBoundingClientRect().left;const di=Math.floor((x-(+el.dataset.lw))/(+el.dataset.dw));if(di<0||di>6)return;spotKey=spEl.dataset.spot;store.set('sf.spot',spotKey);day=addDays(todayStr(),di);view='day';setHash();render();window.scrollTo({top:0});});
 window.addEventListener('resize',()=>{if(view==='day'||view==='spots')render();});
-window.addEventListener('scroll',()=>{if(view==='spots'&&window.scrollY)window.scrollTo(0,0);},{passive:true});
+window.addEventListener('scroll',()=>{if(view!=='cal'&&window.scrollY&&document.documentElement.classList.contains('fit'))window.scrollTo(0,0);},{passive:true});
 const staleAll=()=>{let old=false;for(const k of Object.keys(SPOTS)){const d=data[k]||store.get('sf.data.'+k);if(!d||Date.now()-d.fetched>15*60e3)old=true;}return old;};
 let lastWake=0;const wake=()=>{if(document.visibilityState!=='visible')return;if(Date.now()-lastWake<5000)return;lastWake=Date.now();if(staleAll()){for(const k of Object.keys(SPOTS))data[k]=null;render(true);}};
 document.addEventListener('visibilitychange',wake);window.addEventListener('pageshow',e=>{if(e.persisted)wake();});window.addEventListener('focus',wake);
