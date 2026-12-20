@@ -23,8 +23,13 @@
 }
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 [hidden]{display:none!important}
-html{min-height:100%}
+html{min-height:100%;box-sizing:border-box}
 body{min-height:100%}
+/* Spots view: the page is exactly one screen; only the strips box scrolls, so its pinned day header cannot slide under the app header */
+html.fit{height:100%;overflow:hidden}
+html.fit body{height:100%;min-height:0;overflow:hidden}
+html.fit main{padding-bottom:0}
+html.fit .hdr{position:relative;top:0}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--status)}
 .hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--panel);border-bottom:0.5px solid var(--grid);display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -148,12 +153,12 @@ const SPOTS={
  santacruz:{name:'Santa Cruz',short:'Santa Cruz',tide:'9413745',lat:36.93,lon:-122.02,cur:null,buoy:'46042',zone:'PZZ535',shadow:['NW','NNW','WNW'],open:['S','SSW','SW']},
  monterey:{name:'Monterey',short:'Monterey',tide:'9413450',lat:36.65,lon:-121.95,cur:null,buoy:'46240',zone:'PZZ535',shadow:['NW','WNW','W'],open:['N','NNW']}
 };
-const DEFAULTS={relay:'',fishStart:6,fishEnd:16,dayStart:6,dayEnd:18,gustGood:17,gustMarg:28,windMax:0,openPenalty:0,swellFloor:4.5,curMax:0.7,swellGood:5,swellMax:7,periodRatio:2,windGood:9,windMarg:17,lagH0:27.6,lagH1:13.7,lagL0:72.3,lagL1:8.5,lagL2:12.9,ktPerFt:0.27};
+const DEFAULTS={relay:'',fishStart:6,fishEnd:16,dayStart:6,dayEnd:18,gustGood:17,gustMarg:28,windMax:0,openPenalty:0,windScale:40,seasScale:12,swellFloor:4.5,curMax:0.7,swellGood:5,swellMax:7,periodRatio:2,windGood:9,windMarg:17,lagH0:27.6,lagH1:13.7,lagL0:72.3,lagL1:8.5,lagL2:12.9,ktPerFt:0.27};
 let S={...DEFAULTS};
 const store={get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const saved=store.get('sf.settings');if(saved)S={...DEFAULTS,...saved};
 let spotKey=store.get('sf.spot')||'pillar';if(!SPOTS[spotKey])spotKey='pillar';
-const TZ='America/Los_Angeles';const BUILD='2026-11-15.4';
+const TZ='America/Los_Angeles';const BUILD='2026-12-19.1';
 
 // ---------- dates (all local to the Pacific coast) ----------
 function todayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
@@ -360,7 +365,7 @@ function drawDay(spot,dayStr,d){
   }else{s+=`<text x="${(x0+XE)/2}" y="${sy+22}" text-anchor="middle" font-size="10" fill="#738096">${om?'Needs tide data':'Needs wind and swell forecast'}</text>`;}
 
   // wind
-  y0=Math.round(286*SY);y1=Math.round(376*SY);const bsx=d.buoy?buoySeries(d.buoy,dayStr):null;const wmax=Math.max(20,Math.ceil((Math.max(...[3,9,15,21].map(h=>Math.max(om?om.wind(h)||0:0,om?om.gust(h)||0:0,bsx?bsx.gust(h)||0:0)))+2)/10)*10);const wy0=y0,wy1=y1;const Yw=v=>wy1-(wy1-wy0)*v/wmax;
+  y0=Math.round(286*SY);y1=Math.round(376*SY);const bsx=d.buoy?buoySeries(d.buoy,dayStr):null;const HRS=Array.from({length:25},(_,i)=>i);const wmax=Math.max(S.windScale,Math.ceil(Math.max(...HRS.map(h=>Math.max(om?om.wind(h)||0:0,om?om.gust(h)||0:0,bsx?bsx.gust(h)||0:0)))/10)*10);const wy0=y0,wy1=y1;const Yw=v=>wy1-(wy1-wy0)*v/wmax;
   title(y0-6,'Wind (mph, dotted = gusts)');panel(wy0,wy1);
   const bs=d.buoy?buoySeries(d.buoy,dayStr):null;const hs=d.hind?hindSeries(d.hind,dayStr):null;const isPast=dayStr<todayStr();const obsDay=!!(isPast&&bs&&bs.wind(12)!=null);
   if(om&&!obsDay)area(om.wind,Yw,wy1,'wind',x=>windShadeV(om.wind(x),om.gust(x)));
@@ -379,7 +384,7 @@ function drawDay(spot,dayStr,d){
   else s+=`<text x="${(x0+XE)/2}" y="${(y0+y1)/2}" text-anchor="middle" font-size="12" fill="#738096">Forecast not available for this day</text>`;
   axisX(y1+13);
   // swell
-  y0=Math.round(422*SY);y1=Math.round(527*SY);const hmax=om?Math.max(8,Math.ceil((Math.max(...[3,12,21].map(h=>om.wave(h)||0))+1)/2)*2):8;const hy0=y0,hy1=y1;const Yh=v=>hy1-(hy1-hy0)*v/hmax,Yp=v=>hy1-(hy1-hy0)*v/20;
+  y0=Math.round(422*SY);y1=Math.round(527*SY);const hmax=om?Math.max(S.seasScale,Math.ceil(Math.max(...HRS.map(h=>om.wave(h)||0))/4)*4):S.seasScale;const hy0=y0,hy1=y1;const Yh=v=>hy1-(hy1-hy0)*v/hmax,Yp=v=>hy1-(hy1-hy0)*v/20;
   title(y0-6,'Seas (ft) · dotted = swell period (s)');panel(hy0,hy1);if(om)area(om.wave,Yh,hy1,'seas',om.wave);
   const ht=[];for(let v=0;v<=hmax;v+=hmax>8?4:2)ht.push(v);grid(ht,v=>v+' ft',Yh);
   for(const v of [0,10])s+=`<text x="${XE-3}" y="${Yp(v)-3}" text-anchor="end" font-size="10" fill="#738096">${v} s</text>`;
@@ -445,6 +450,7 @@ function drawCal(spot,d){
 function drawSpots(){
   const el=document.getElementById('strips');const st=document.getElementById('statusSpots');const today=todayStr();
   const nav=document.querySelector('.bnav');const navH=nav?nav.getBoundingClientRect().height:0;
+  if(window.scrollY)window.scrollTo(0,0);
   el.style.height=Math.max(240,window.innerHeight-el.getBoundingClientRect().top-navH-4)+'px';
   // One time axis per day for everything in a row: slot labels, numbers, shading and tide dots all sit at X(hour).
   const CW=40,DW=CW*5,LW=44,ND=7,PAD=CW/2;const span=S.dayEnd-S.dayStart;const slots=[0,1,2,3,4].map(i=>S.dayStart+i*span/4);const W=LW+ND*DW;
@@ -499,7 +505,8 @@ async function render(force){
   document.getElementById('spotName').textContent=view==='spots'?'All spots':SPOTS[spotKey].name;
   for(const b of document.querySelectorAll('.bnav button'))b.setAttribute('aria-selected',b.dataset.v===view);
   document.getElementById('viewDay').hidden=view!=='day';document.getElementById('viewCal').hidden=view!=='cal';document.getElementById('viewSpots').hidden=view!=='spots';
-  if(view==='spots'){drawSpots();const keys=Object.keys(SPOTS);await Promise.all(keys.map(k=>load(k,force).then(()=>{if(view==='spots')drawSpots();})));return;}
+  document.documentElement.classList.toggle('fit',view==='spots');
+  if(view==='spots'){window.scrollTo(0,0);drawSpots();const keys=Object.keys(SPOTS);await Promise.all(keys.map(k=>load(k,force).then(()=>{if(view==='spots')drawSpots();})));return;}
   document.getElementById('dayTitle').innerHTML=`${longDate(day).replace(/^(\w+), /,'')}<small>${dow(day)==='Sat'||dow(day)==='Sun'?'weekend':dow(day)}${day===todayStr()?' · today':''}</small>`;
   const cached=data[spotKey]||store.get('sf.data.'+spotKey);
   if(cached){if(view==='day')drawDay(spotKey,day,cached);else drawCal(spotKey,cached);}
@@ -560,7 +567,7 @@ document.getElementById('btnSettings').onclick=()=>{
   openSheet('<h2>Settings</h2><div class="btnrow" style="margin:0 0 14px"><button id="sRefresh" class="pri">Refresh data (all spots)</button><button id="sReload">Reload app · build '+BUILD+'</button></div><div class="set">'+
    '<h3>Data relay</h3><label for="s_relay" style="grid-column:1/-1">Relay URL (Cloudflare Worker, for buoy + NWS text)</label><input id="s_relay" type="url" style="grid-column:1/-1;width:100%;box-sizing:border-box;text-align:left" value="'+(S.relay||'')+'" placeholder="https://slack-finder-relay.you.workers.dev">'+
    '<h3>Fishing hours</h3>'+f('fishStart','Calendar pills judge from (hour, 0–23)',1)+f('fishEnd','…to (hour)',1)+f('dayStart','Day view windows from (hour)',1)+f('dayEnd','…to (hour)',1)+
-   '<h3>Thresholds</h3>'+f('curMax','Slow water: current under (kt)')+f('windGood','Good wind: up to (mph)',1)+f('windMarg','Marginal wind: up to (mph)',1)+f('gustGood','Gusts over this close the green window (mph)',1)+f('gustMarg','Gusts over this count as rough (mph)',1)+f('windMax','Conservative wind: take max of ECMWF and blend (1 on, 0 off)',1)+f('swellFloor','Seas fine at any period up to (ft)',0.5)+f('swellGood','Good seas: height up to (ft), if period ≥ ratio × height',0.5)+f('swellMax','Seas close the green window above (ft)',0.5)+f('periodRatio','…and period at least × height',0.1)+f('openPenalty','Exposed-direction swell also lowers the rating (1 on, 0 off; flag always shows)',1)+
+   '<h3>Thresholds</h3>'+f('curMax','Slow water: current under (kt)')+f('windGood','Good wind: up to (mph)',1)+f('windMarg','Marginal wind: up to (mph)',1)+f('gustGood','Gusts over this close the green window (mph)',1)+f('gustMarg','Gusts over this count as rough (mph)',1)+f('windMax','Conservative wind: take max of ECMWF and blend (1 on, 0 off)',1)+f('swellFloor','Seas fine at any period up to (ft)',0.5)+f('swellGood','Good seas: height up to (ft), if period ≥ ratio × height',0.5)+f('swellMax','Seas close the green window above (ft)',0.5)+f('windScale','Day chart: wind axis top (mph)',5)+f('seasScale','Day chart: seas axis top (ft)',1)+f('periodRatio','…and period at least × height',0.1)+f('openPenalty','Exposed-direction swell also lowers the rating (1 on, 0 off; flag always shows)',1)+
    '<h3>Current model (Point Lobos fit)</h3>'+f('lagH0','Lag after high: base (min)',1)+f('lagH1','Lag after high: + per ft of swing',0.5)+f('lagL0','Lag after low: base (min)',1)+f('lagL1','Lag after low: + per ft of swing in',0.5)+f('lagL2','Lag after low: − per ft of swing out',0.5)+f('ktPerFt','Peak current per ft of swing (kt)',0.01)+
    '</div><div class="btnrow"><button id="sReset">Reset defaults</button><button id="sSave" class="pri">Save</button></div>'+
    '<p class="note">Shading runs from white (calm) through blue and amber to red, and its steps follow the wind and seas thresholds above. Green always means a fishable window.</p><p class="note">Slack lags and peak speeds for every spot except the Golden Gate are estimated from the tide curve using coefficients fitted to NOAA\'s Point Lobos station. They are a starting point; tune them against your own drift readings.</p>');
