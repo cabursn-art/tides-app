@@ -25,11 +25,11 @@ html{padding-bottom:env(safe-area-inset-bottom,0px)}
 [hidden]{display:none!important}
 html{min-height:100%;box-sizing:border-box}
 body{min-height:100%}
-/* Spots view: the page is exactly one screen; only the strips box scrolls, so its pinned day header cannot slide under the app header */
-html.fit{height:100%;overflow:hidden}
-html.fit body{height:100%;min-height:0;overflow:hidden}
-html.fit main{padding-top:4px;padding-bottom:0}
-html.fit .hdr{position:relative;top:0}
+/* Spots view: the page cannot be dragged, only the strips box pans, so its pinned day header cannot slide under the app header.
+   The document is kept taller than the screen on purpose: locking it with overflow:hidden made the iOS home-screen viewport shorter and lifted the bottom bar. */
+html.fit body{touch-action:none;min-height:calc(100vh + 80px)}
+html.fit .strips{touch-action:pan-x pan-y}
+html.fit main{padding-top:4px}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
 .hdr{position:sticky;top:0;z-index:9;background:var(--status);display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:calc(6px + env(safe-area-inset-top,0px));padding-bottom:6px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .hdr button{background:none;border:0;color:#ffffff;font:inherit;font-size:16px;font-weight:600;padding:6px 8px;border-radius:8px;display:flex;align-items:center;gap:6px}
@@ -157,7 +157,7 @@ let S={...DEFAULTS};
 const store={get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const saved=store.get('sf.settings');if(saved)S={...DEFAULTS,...saved};
 let spotKey=store.get('sf.spot')||'pillar';if(!SPOTS[spotKey])spotKey='pillar';
-const TZ='America/Los_Angeles';const BUILD='2026-12-19.2';
+const TZ='America/Los_Angeles';const BUILD='2026-12-19.3';
 
 // ---------- dates (all local to the Pacific coast) ----------
 function todayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
@@ -316,17 +316,17 @@ const windShadeV=(w,g)=>w==null?null:Math.max(w,g==null?0:g*S.windMarg/S.gustMar
 const COL=['#1f9d57','#b7791f','#d64545'];
 function drawDay(spot,dayStr,d){
   const svg=document.getElementById('chart');const st=document.getElementById('statusDay');
-  const x0=8;let XE=372;const X=h=>x0+(XE-x0)*h/24;let s='';
+  const x0=8;let XE=372;const XI=4,IP=6;const X=h=>x0+XI+(XE-x0-2*XI)*h/24;let s='';
   const nav=document.querySelector('.bnav');const navH=nav?nav.getBoundingClientRect().height:0;const top=svg.getBoundingClientRect().top;const w=svg.clientWidth||380;
   const avail=window.innerHeight-top-navH-8;const SY=clamp((avail*380/w)/585,0.62,1);svg.setAttribute('viewBox',`0 0 380 ${Math.round(585*SY)}`);
   const axisX=y=>{for(let h=2;h<24;h+=2){const lab=h===12?'noon':(h<12?h:h-12);s+=`<text x="${X(h)}" y="${y}" text-anchor="middle" font-size="10" fill="#738096">${lab}</text>`;}};
-  const grid=(vals,f,Yf)=>{const top=Math.max(...vals);for(const v of vals){s+=`<line x1="${x0}" y1="${Yf(v)}" x2="${XE}" y2="${Yf(v)}" stroke="rgba(31,45,61,0.10)" stroke-width="0.6"/>`;if(v!==top)s+=`<text x="${x0+3}" y="${Yf(v)-3}" text-anchor="start" font-size="10" fill="#5f6c82">${f(v)}</text>`;}};
+  const grid=(vals,f,Yf)=>{const top=Math.max(...vals);for(const v of vals){s+=`<line x1="${x0}" y1="${Yf(v)}" x2="${XE}" y2="${Yf(v)}" stroke="rgba(31,45,61,0.10)" stroke-width="0.6"/>`;if(v!==top)s+=`<text x="${x0+3}" y="${Yf(v)-3}" text-anchor="start" font-size="10" fill="#4a566b" stroke="#ffffff" stroke-opacity="0.75" stroke-width="2.5" paint-order="stroke">${f(v)}</text>`;}};
   const title=(y,t)=>{s+=`<text x="${x0}" y="${y}" font-size="11" font-weight="500" fill="#3d4b60">${t}</text>`;};
   const panel=(ya,yb)=>{s+=`<rect x="${x0}" y="${ya}" width="${XE-x0}" height="${yb-ya}" rx="5" fill="#ffffff" stroke="#e3e8f0" stroke-width="0.6"/>`;};
   // area under a curve, filled with the calm-to-rough ramp sampled along the day
   const area=(fn,Yf,base,kind,shv)=>{const id='g'+kind;let stops='';for(let x=0;x<=24.0001;x+=0.5){stops+=`<stop offset="${(x/24*100).toFixed(2)}%" stop-color="${rgb(shade(kind,shv(x))||RC.WH)}"/>`;}
     s+=`<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x0}" y1="0" x2="${XE}" y2="0">${stops}</linearGradient></defs>`;
-    let run=[];const flush=()=>{if(run.length>1)s+=`<path d="M${X(run[0][0]).toFixed(1)} ${base} `+run.map(p=>'L'+X(p[0]).toFixed(1)+' '+Yf(p[1]).toFixed(1)).join(' ')+` L${X(run[run.length-1][0]).toFixed(1)} ${base} Z" fill="url(#${id})"/>`;run=[];};
+    let run=[];const flush=()=>{if(run.length>1){const a=run[0],b=run[run.length-1];const xa=a[0]<0.05?x0:X(a[0]),xb=b[0]>23.95?XE:X(b[0]);s+=`<path d="M${xa.toFixed(1)} ${base} L${xa.toFixed(1)} ${Yf(a[1]).toFixed(1)} `+run.map(p=>'L'+X(p[0]).toFixed(1)+' '+Yf(p[1]).toFixed(1)).join(' ')+` L${xb.toFixed(1)} ${Yf(b[1]).toFixed(1)} L${xb.toFixed(1)} ${base} Z" fill="url(#${id})"/>`;}run=[];};
     for(let x=0;x<=24.0001;x+=0.1){const v=fn(x);if(v==null){flush();continue;}run.push([x,v]);}flush();};
   const peaks=(fn,gap,n)=>{const pts=[];for(let x=0.5;x<=23.5;x+=0.5){const v=fn(x);if(v==null)continue;const a=fn(x-0.5),b=fn(x+0.5);if((a==null||v>=a)&&(b==null||v>b))pts.push({x,v});}
     pts.sort((p,q)=>q.v-p.v);const out=[];for(const p of pts){if(out.every(o=>Math.abs(o.x-p.x)>=gap))out.push(p);if(out.length>=n)break;}return out.sort((p,q)=>p.x-q.x);};
@@ -336,15 +336,16 @@ function drawDay(spot,dayStr,d){
   const tm=d.tides?tideModel(d.tides,dayStr):null;
   const lo=tm?Math.min(...tm.ext.filter(e=>e[0]>=-2&&e[0]<=26).map(e=>e[1]),-1):-2,hi=tm?Math.max(...tm.ext.filter(e=>e[0]>=-2&&e[0]<=26).map(e=>e[1]),6):7;
   const yb=Math.floor(lo/2)*2,yt=Math.ceil(hi/2)*2;
-  let y0=24,y1=Math.round(172*SY);const ty0=y0,ty1=y1;const Yt=f=>ty1-(ty1-ty0)*(f-yb)/(yt-yb);
+  let y0=24,y1=Math.round(172*SY);const ty0=y0,ty1=y1;const Yt=f=>ty1-IP-(ty1-ty0-2*IP)*(f-yb)/(yt-yb);
   const ticks=[];for(let v=yb;v<=yt;v+=2)ticks.push(v);panel(ty0,ty1);grid(ticks,v=>v+' ft',Yt);
   let cm=null;
   if(tm){cm=currentModel(tm.ext,d.cur,dayStr);
     tiered(tm.tide,Yt,x=>Math.abs(cm.cur(x))<S.curMax?0:-1,3);
     for(const sk of cm.slacks){if(sk.turn==null||sk.turn<0||sk.turn>24)continue;const cx=X(sk.turn),cy=Yt(sk.h);const up=sk.ty==='H';
       s+=`<circle cx="${cx}" cy="${cy}" r="3.5" fill="#ffffff" stroke="#55627f" stroke-width="1.5"/>`;
-      s+=`<text x="${cx}" y="${cy+(up?-20:17)}" text-anchor="middle" font-size="10" fill="#1f2d3d">${up?'High':'Low'} ${fmt(sk.turn)}</text>`;
-      s+=`<text x="${cx}" y="${cy+(up?-8:29)}" text-anchor="middle" font-size="10" font-weight="500" fill="#17804a">slack ${fmt(sk.t)}</text>`;
+      const lx=clamp(cx,x0+36,XE-36);
+      s+=`<text x="${lx}" y="${cy+(up?-20:17)}" text-anchor="middle" font-size="10" fill="#1f2d3d">${up?'High':'Low'} ${fmt(sk.turn)}</text>`;
+      s+=`<text x="${lx}" y="${cy+(up?-8:29)}" text-anchor="middle" font-size="10" font-weight="500" fill="#17804a">slack ${fmt(sk.t)}</text>`;
       if(sk.t>=0&&sk.t<=24){s+=`<circle cx="${X(sk.t)}" cy="${Yt(tm.tide(sk.t))}" r="4.5" fill="#ffffff" stroke="#1f9d57" stroke-width="2.2"/>`;}}
 
   }else{s+=`<text x="${(x0+XE)/2}" y="${(y0+y1)/2}" text-anchor="middle" font-size="12" fill="#738096">Tide data not loaded</text>`;}
@@ -364,7 +365,7 @@ function drawDay(spot,dayStr,d){
   }else{s+=`<text x="${(x0+XE)/2}" y="${sy+22}" text-anchor="middle" font-size="10" fill="#738096">${om?'Needs tide data':'Needs wind and swell forecast'}</text>`;}
 
   // wind
-  y0=Math.round(286*SY);y1=Math.round(376*SY);const bsx=d.buoy?buoySeries(d.buoy,dayStr):null;const HRS=Array.from({length:25},(_,i)=>i);const wmax=Math.max(S.windScale,Math.ceil(Math.max(...HRS.map(h=>Math.max(om?om.wind(h)||0:0,om?om.gust(h)||0:0,bsx?bsx.gust(h)||0:0)))/10)*10);const wy0=y0,wy1=y1;const Yw=v=>wy1-(wy1-wy0)*v/wmax;
+  y0=Math.round(286*SY);y1=Math.round(376*SY);const bsx=d.buoy?buoySeries(d.buoy,dayStr):null;const HRS=Array.from({length:25},(_,i)=>i);const wmax=Math.max(S.windScale,Math.ceil((Math.max(...HRS.map(h=>Math.max(om?om.wind(h)||0:0,om?om.gust(h)||0:0,bsx?bsx.gust(h)||0:0)))+1)/10)*10);const wy0=y0,wy1=y1;const Yw=v=>wy1-IP-(wy1-wy0-2*IP)*v/wmax;
   title(y0-6,'Wind (mph, dotted = gusts)');panel(wy0,wy1);
   const bs=d.buoy?buoySeries(d.buoy,dayStr):null;const hs=d.hind?hindSeries(d.hind,dayStr):null;const isPast=dayStr<todayStr();const obsDay=!!(isPast&&bs&&bs.wind(12)!=null);
   if(om&&!obsDay)area(om.wind,Yw,wy1,'wind',x=>windShadeV(om.wind(x),om.gust(x)));
@@ -383,7 +384,7 @@ function drawDay(spot,dayStr,d){
   else s+=`<text x="${(x0+XE)/2}" y="${(y0+y1)/2}" text-anchor="middle" font-size="12" fill="#738096">Forecast not available for this day</text>`;
   axisX(y1+13);
   // swell
-  y0=Math.round(422*SY);y1=Math.round(527*SY);const hmax=om?Math.max(S.seasScale,Math.ceil(Math.max(...HRS.map(h=>om.wave(h)||0))/4)*4):S.seasScale;const hy0=y0,hy1=y1;const Yh=v=>hy1-(hy1-hy0)*v/hmax,Yp=v=>hy1-(hy1-hy0)*v/20;
+  y0=Math.round(422*SY);y1=Math.round(527*SY);const hmax=om?Math.max(S.seasScale,Math.ceil((Math.max(...HRS.map(h=>om.wave(h)||0))+0.5)/4)*4):S.seasScale;const hy0=y0,hy1=y1;const Yh=v=>hy1-IP-(hy1-hy0-2*IP)*v/hmax,Yp=v=>hy1-IP-(hy1-hy0-2*IP)*v/20;
   title(y0-6,'Seas (ft) · dotted = swell period (s)');panel(hy0,hy1);if(om)area(om.wave,Yh,hy1,'seas',om.wave);
   const ht=[];for(let v=0;v<=hmax;v+=hmax>8?4:2)ht.push(v);grid(ht,v=>v+' ft',Yh);
   for(const v of [0,10])s+=`<text x="${XE-3}" y="${Yp(v)-3}" text-anchor="end" font-size="10" fill="#738096">${v} s</text>`;
@@ -394,7 +395,7 @@ function drawDay(spot,dayStr,d){
     const pp=peaks(om.per,8,2),pl=peaks(x=>-(om.per(x)||0),8,1);[...pp,...pl.map(q=>({x:q.x}))].forEach(p=>{const h=p.x,v=om.per(h);if(v==null)return;const tx=clamp(X(h),x0+40,XE-38);s+=`<text x="${tx}" y="${Yp(v)-6}" text-anchor="middle" font-size="10" fill="#738096">${Math.round(v)} s</text>`;});}
   axisX(y1+13);
   s+=`<g id="now"></g><g id="scrub" style="display:none"></g>`;svg.innerHTML=s;
-  dayCtx={x0,XE,X,top:12,bottom:y1,tide:tm?tm.tide:null,cur:cm?cm.cur:null,om,Yt,Yw,Yh,Yp};
+  dayCtx={x0:x0+XI,XE:XE-XI,X,top:12,bottom:y1,tide:tm?tm.tide:null,cur:cm?cm.cur:null,om,Yt,Yw,Yh,Yp};
   svg.style.touchAction='none';if(window.__drawNow)window.__drawNow();if(window.__restoreScrub)window.__restoreScrub();
   st.innerHTML=(d.errors||[]).concat(d.buoyErr&&dayStr<todayStr()?[d.buoyErr+(S.relay?'':' — set a relay URL in Settings')]:[],d.nwsErr?[d.nwsErr+(S.relay?'':' — set a relay URL in Settings')]:[]).map(e=>`<span class="err">${e}</span>`).join('')+(d.fetched?`<span>Updated ${new Date(d.fetched).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}${d.om&&d.om.model?' · '+d.om.model:''}${cm?' · current '+cm.src:''}</span>`:'')+(om?` <button id="btnHourly" style="background:var(--panel2);border:0;color:var(--fg2);font:inherit;font-size:11px;padding:1px 8px;border-radius:9px;">hourly</button>`:'');
   const hbx=document.getElementById('hindBox');if(hbx){const bs2=d.buoy?buoySeries(d.buoy,dayStr):null;const hs2=d.hind?hindSeries(d.hind,dayStr):null;const sc=(dayStr<todayStr())?hindScore(hs2,bs2,S.fishStart,S.fishEnd):null;
@@ -449,8 +450,8 @@ function drawCal(spot,d){
 function drawSpots(){
   const el=document.getElementById('strips');const st=document.getElementById('statusSpots');const today=todayStr();
   const nav=document.querySelector('.bnav');const navH=nav?nav.getBoundingClientRect().height:0;
-  if(window.scrollY)window.scrollTo(0,0);
-  el.style.height=Math.max(240,window.innerHeight-el.getBoundingClientRect().top-navH-4)+'px';
+  const fitBox=()=>{if(view!=='spots')return;if(window.scrollY)window.scrollTo(0,0);const nh=nav?nav.getBoundingClientRect().height:0;const hg=Math.max(240,Math.round(window.innerHeight-el.getBoundingClientRect().top-nh-4));if(Math.abs((parseFloat(el.style.height)||0)-hg)>1)el.style.height=hg+'px';};
+  fitBox();requestAnimationFrame(fitBox);setTimeout(fitBox,300);
   // One time axis per day for everything in a row: slot labels, numbers, shading and tide dots all sit at X(hour).
   const CW=40,DW=CW*5,LW=44,ND=7,PAD=CW/2;const span=S.dayEnd-S.dayStart;const slots=[0,1,2,3,4].map(i=>S.dayStart+i*span/4);const W=LW+ND*DW;
   const X=h=>{const d=Math.floor(h/24),hh=h-d*24;return LW+d*DW+PAD+clamp((hh-S.dayStart)/span,0,1)*(DW-2*PAD);};
@@ -519,6 +520,7 @@ let __lastScroll=0;window.addEventListener('scroll',()=>{if(view!=='cal')return;
 document.getElementById('tabSpots').onclick=()=>{view='spots';window.__calUserScrolled=false;setHash();render();};
 document.getElementById('strips').addEventListener('click',e=>{const el=document.getElementById('strips');const spEl=e.target.closest('.sp');if(!spEl)return;const inner=el.firstElementChild;const x=e.clientX-inner.getBoundingClientRect().left;const di=Math.floor((x-(+el.dataset.lw))/(+el.dataset.dw));if(di<0||di>6)return;spotKey=spEl.dataset.spot;store.set('sf.spot',spotKey);day=addDays(todayStr(),di);view='day';setHash();render();window.scrollTo({top:0});});
 window.addEventListener('resize',()=>{if(view==='day'||view==='spots')render();});
+window.addEventListener('scroll',()=>{if(view==='spots'&&window.scrollY)window.scrollTo(0,0);},{passive:true});
 const staleAll=()=>{let old=false;for(const k of Object.keys(SPOTS)){const d=data[k]||store.get('sf.data.'+k);if(!d||Date.now()-d.fetched>15*60e3)old=true;}return old;};
 let lastWake=0;const wake=()=>{if(document.visibilityState!=='visible')return;if(Date.now()-lastWake<5000)return;lastWake=Date.now();if(staleAll()){for(const k of Object.keys(SPOTS))data[k]=null;render(true);}};
 document.addEventListener('visibilitychange',wake);window.addEventListener('pageshow',e=>{if(e.persisted)wake();});window.addEventListener('focus',wake);
